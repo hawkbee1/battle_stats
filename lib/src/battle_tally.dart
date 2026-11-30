@@ -1,4 +1,5 @@
 import 'package:battle_protocol/battle_protocol.dart';
+import 'package:battle_stats/src/log_roster.dart';
 import 'package:battle_stats/src/stats.dart';
 
 /// First-person shots per player and weapon, by account then weapon.
@@ -8,9 +9,8 @@ typedef AimedShots = Map<String, Map<String, Shots>>;
 /// The statistics of one battle, from its log (SOC-22, decisions 74, 143):
 /// per unit, per section and per player, read entry by entry in log order.
 ///
-/// The start entry names every section, its player and its units
-/// (`SectionJoined`); a purchase adds a unit to its section, and a
-/// defection moves one to its captor's. An attack counts for its attacker:
+/// Its [LogRoster] learns whose each unit is. An attack counts for its
+/// attacker:
 /// an enemy hit, a kill or a friendly kill by target type, a prisoner, a
 /// defection; and a loss for the victim's section. Builds, repairs, heals,
 /// observations and pot contributions count for the unit that made them.
@@ -25,8 +25,7 @@ final class BattleTally {
   final _units = <String, Stats>{};
   final _sections = <String, Stats>{};
   final _players = <String, Stats>{};
-  final _sectionOf = <String, String>{};
-  final _accountOf = <String, String>{};
+  final _roster = LogRoster();
   final _workers = <String, String>{};
   final _aimed = <int, AimedShots>{};
 
@@ -44,7 +43,7 @@ final class BattleTally {
   Map<String, Stats> get players => Map.unmodifiable(_players);
 
   /// The player of each section, by section ID.
-  Map<String, String> get accounts => Map.unmodifiable(_accountOf);
+  Map<String, String> get accounts => _roster.accounts;
 
   /// The first-person shots of the battle-day [day], from the battle's
   /// start, per player and weapon.
@@ -66,15 +65,9 @@ final class BattleTally {
     };
     for (final event in entry.events) {
       switch (event) {
-        case SectionJoined(:final sectionId, :final accountId, :final units):
-          _accountOf[sectionId] = accountId;
+        case SectionJoined(:final sectionId, :final accountId):
           _sections.putIfAbsent(sectionId, Stats.new);
           _players.putIfAbsent(accountId, Stats.new);
-          for (final unit in units) {
-            _sectionOf[unit.unitId] = sectionId;
-          }
-        case UnitPurchased(:final sectionId, :final unitId):
-          _sectionOf[unitId] = sectionId;
         case OrderDelayed(:final seq, :final until)
             when aimedBy != null && aimedBy.$2 == seq:
           _waitingAimed[seq] = (aimedBy.$1, until);
@@ -108,6 +101,9 @@ final class BattleTally {
         case _:
           break;
       }
+      // After the event counted: a defection moves its unit to the
+      // captor's section only once the loss is the owner's.
+      _roster.learn(event);
     }
   }
 
@@ -158,9 +154,6 @@ final class BattleTally {
           _ => Loss.killed,
         });
       }
-      if (impact.result == ImpactResult.defected) {
-        _sectionOf[impact.targetId] = attack.sectionId;
-      }
     }
     _count(attack.attackerId, attack.sectionId, done);
   }
@@ -184,10 +177,10 @@ final class BattleTally {
   }
 
   String _section(String unitId) =>
-      _sectionOf[unitId] ??
+      _roster.sectionOf(unitId) ??
       (throw StateError('the log names $unitId before its section'));
 
   String _account(String sectionId) =>
-      _accountOf[sectionId] ??
+      _roster.accountOf(sectionId) ??
       (throw StateError('the log names $sectionId before it joined'));
 }
