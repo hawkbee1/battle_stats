@@ -13,7 +13,7 @@ void main() {
     final red = Stats(
       shots: const {
         'rifle': Shots(fired: 6, hits: 5),
-        'artillery': Shots(fired: 3, hits: 3),
+        'mortar': Shots(fired: 3, hits: 3),
       },
       kills: const {'soldier': 1, 'jeep': 1, 'hq': 1},
       friendlyKills: const {'soldier': 1},
@@ -68,11 +68,11 @@ void main() {
 
     test('COMBAT-35 a friendly kill counts apart; an HQ kill is no unit '
         'kill', () {
-      final artillery = tally.units['art-r']!;
+      final mortar = tally.units['art-r']!;
 
-      expect(artillery.kills, {'jeep': 1, 'hq': 1});
-      expect(artillery.friendlyKills, {'soldier': 1});
-      expect(artillery.actions, {ActionKind.hit: 1, ActionKind.hqHit: 2});
+      expect(mortar.kills, {'jeep': 1, 'hq': 1});
+      expect(mortar.friendlyKills, {'soldier': 1});
+      expect(mortar.actions, {ActionKind.hit: 1, ActionKind.hqHit: 2});
     });
 
     test('per section and player, with their losses', () {

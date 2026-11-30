@@ -12,7 +12,7 @@ const _joined = SectionJoined(
   team: 'red',
   units: [
     JoinedUnit(unitId: 'sol-r', unitType: 'soldier'),
-    JoinedUnit(unitId: 'art-r', unitType: 'artillery'),
+    JoinedUnit(unitId: 'art-r', unitType: 'mortar'),
   ],
 );
 

@@ -73,7 +73,7 @@ final entries = <LogEntry>[
         JoinedUnit(unitId: 'sol-r1', unitType: 'soldier'),
         JoinedUnit(unitId: 'eng-r', unitType: 'engineer'),
         JoinedUnit(unitId: 'med-r', unitType: 'medic'),
-        JoinedUnit(unitId: 'art-r', unitType: 'artillery'),
+        JoinedUnit(unitId: 'art-r', unitType: 'mortar'),
       ],
     ),
     SectionJoined(
@@ -110,11 +110,11 @@ final entries = <LogEntry>[
     OrderDelayed(seq: 3, until: Duration(seconds: 40)),
   ], _command(3, _aim)),
   _at(40, [_attack('sol-r1', 'rifle', const [], hit: false)]),
-  // An artillery shot: an enemy jeep and a friendly soldier killed.
+  // A mortar shot: an enemy jeep and a friendly soldier killed.
   _at(
     50,
     [
-      _attack('art-r', 'artillery', [
+      _attack('art-r', 'mortar', [
         _impact('jeep-b', 'jeep', ImpactResult.killed),
         _impact('sol-r2', 'soldier', ImpactResult.killed, friendly: true),
       ]),
@@ -184,7 +184,7 @@ final entries = <LogEntry>[
   _at(
     160,
     [
-      _attack('art-r', 'artillery', [
+      _attack('art-r', 'mortar', [
         _impact('hq-blue', 'hq', ImpactResult.damaged),
       ]),
     ],
@@ -196,7 +196,7 @@ final entries = <LogEntry>[
   _at(
     170,
     [
-      _attack('art-r', 'artillery', [
+      _attack('art-r', 'mortar', [
         _impact('hq-blue', 'hq', ImpactResult.killed),
       ]),
     ],
