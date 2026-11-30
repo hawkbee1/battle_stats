@@ -18,9 +18,9 @@ reads.
   the moderation tools.
 - `BattleLog` gives the rows of a battle's log as players read it: when (battle time, and
   the date and time from the start entry's `BattleStartTime`), which section, player, unit
-  and unit type, the order, and what came of it. A shot that waited for AP has its own row;
-  the host's checks of the wait are left out. The rows are not filtered yet for what each
-  section saw (decision 237).
+  and unit type, the order, and what came of it. A shot that waited for its weapon has its
+  own row (no order waits for AP: decision 245); the host's checks of the wait are left
+  out. The rows are not filtered yet for what each section saw (decision 237).
 - `LogRoster`, which both read: whose each unit is, and each section's player.
 
 The `daily_stats` Appwrite Function of hawkbee (`backend/functions/daily_stats`) runs it on
