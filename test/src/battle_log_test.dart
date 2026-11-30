@@ -147,8 +147,8 @@ void main() {
       expect(log.rows.last.sectionId, 's-red');
     });
 
-    test('gives a shot that waited for AP a row of its own, with its order, '
-        'and leaves out the checks of its wait', () {
+    test('Q-CBT-41 gives a shot that waited for its weapon a row of its own, '
+        'with its order, and leaves out the checks of its wait', () {
       const fire = Fire(unitId: 'art-r', targetId: 'sol-b');
       final shot = _shot('art-r', section: 's-red');
       final log = BattleLog()
@@ -174,25 +174,28 @@ void main() {
       expect(fired.events, [shot]);
     });
 
-    test('gives an order that waited for AP a row when it is refused', () {
-      const fire = Fire(unitId: 'art-r', targetId: 'sol-b');
-      const refused = OrderRefused(seq: 4, reason: 'out_of_range');
-      final log = BattleLog()
-        ..addAll([
-          _startEntry(),
-          _command(10, fire, const [
-            OrderDelayed(seq: 4, until: Duration(seconds: 20)),
-          ], seq: 4),
-          _host(20, const [refused]),
-          // Carried out or refused, the order waits no more.
-          _host(30, [_shot('art-r', section: 's-red')]),
-        ]);
-      final [refusedRow, laterShot] = log.rows.sublist(log.rows.length - 2);
+    test(
+      'gives an order that waited for its weapon a row when it is refused',
+      () {
+        const fire = Fire(unitId: 'art-r', targetId: 'sol-b');
+        const refused = OrderRefused(seq: 4, reason: 'out_of_range');
+        final log = BattleLog()
+          ..addAll([
+            _startEntry(),
+            _command(10, fire, const [
+              OrderDelayed(seq: 4, until: Duration(seconds: 20)),
+            ], seq: 4),
+            _host(20, const [refused]),
+            // Carried out or refused, the order waits no more.
+            _host(30, [_shot('art-r', section: 's-red')]),
+          ]);
+        final [refusedRow, laterShot] = log.rows.sublist(log.rows.length - 2);
 
-      expect(refusedRow.order, fire);
-      expect(refusedRow.events, const [refused]);
-      expect(laterShot.order, isNull);
-    });
+        expect(refusedRow.order, fire);
+        expect(refusedRow.events, const [refused]);
+        expect(laterShot.order, isNull);
+      },
+    );
 
     test('gives what happened on its own a row with no order', () {
       const unknown = OrderRefused(seq: 9, reason: 'no_ap');

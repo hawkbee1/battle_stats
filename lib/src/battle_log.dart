@@ -8,7 +8,7 @@ import 'package:equatable/equatable.dart';
 ///
 /// A row of an accepted command has its [order] and every event it caused
 /// at once. A row of the host's own entry has one event, with the [order]
-/// it carried out when that order had waited for AP; without one, it is
+/// it carried out when that order had waited for its weapon; without one, it is
 /// something that happened on its own, such as a capture.
 /// {@endtemplate}
 final class LogRow extends Equatable {
@@ -73,7 +73,7 @@ final class LogRow extends Equatable {
   ];
 }
 
-/// An order that waits for AP: its row's who and what, and when it is
+/// An order that waits for its weapon: its row's who and what, and when it is
 /// next checked.
 typedef _Waiting = ({LogRow row, Duration until});
 
@@ -81,11 +81,11 @@ typedef _Waiting = ({LogRow row, Duration until});
 /// The rows of a battle log as players read it (decisions 83, 143), from
 /// the host's log read entry by entry in log order: one row per accepted
 /// command; one row per event of the host's own entries, such as a shot
-/// that waited for AP, a capture or the end of the battle.
+/// that waited for its weapon, a capture or the end of the battle.
 ///
-/// The host's repeated checks of an order waiting for AP are left out, and
-/// so is the start time, which dates every row. The rows hold every event:
-/// they are not filtered for what a section saw (decision 237).
+/// The host's repeated checks of an order waiting for its weapon are left
+/// out, and so is the start time, which dates every row. The rows hold every
+/// event: they are not filtered for what a section saw (decision 237).
 /// {@endtemplate}
 final class BattleLog {
   /// {@macro battle_log}
@@ -192,7 +192,7 @@ final class BattleLog {
     events: List.unmodifiable(events),
   );
 
-  /// The row of [waited], an order that waited for AP, carried out or
+  /// The row of [waited], an order that waited for its weapon, carried out or
   /// refused at [at] with [event].
   LogRow _carriedOut(LogRow waited, Duration at, BattleEvent event) => _row(
     at,
