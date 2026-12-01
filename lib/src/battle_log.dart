@@ -1,5 +1,6 @@
 import 'package:battle_protocol/battle_protocol.dart';
 import 'package:battle_stats/src/log_roster.dart';
+import 'package:battle_stats/src/sections_learned.dart';
 import 'package:equatable/equatable.dart';
 
 /// {@template log_row}
@@ -10,6 +11,11 @@ import 'package:equatable/equatable.dart';
 /// at once. A row of the host's own entry has one event, with the [order]
 /// it carried out when that order had waited for its weapon; without one, it is
 /// something that happened on its own, such as a capture.
+///
+/// In a section's log, a shot the section saw only in part is in [fired]
+/// (its outcome unknown, with only the hits it saw) or [unseenHits] (a hit
+/// on its unit by a shooter it did not see), never in [events] (decisions
+/// 234, 237).
 /// {@endtemplate}
 final class LogRow extends Equatable {
   /// {@macro log_row}
@@ -24,6 +30,8 @@ final class LogRow extends Equatable {
     this.order,
     this.origin,
     this.seq,
+    this.fired = const [],
+    this.unseenHits = const [],
   });
 
   /// The battle time.
@@ -58,6 +66,14 @@ final class LogRow extends Equatable {
   /// happened.
   final List<BattleEvent> events;
 
+  /// Shots of a unit the section saw, whose outcome it did not see: only
+  /// the hits it saw (decision 237).
+  final List<Fired> fired;
+
+  /// Hits on a unit the section saw by a shooter it did not see: the hit
+  /// and its damage, nothing of the shooter (decision 234).
+  final List<UnseenHit> unseenHits;
+
   @override
   List<Object?> get props => [
     at,
@@ -70,6 +86,8 @@ final class LogRow extends Equatable {
     origin,
     seq,
     events,
+    fired,
+    unseenHits,
   ];
 }
 
@@ -84,14 +102,30 @@ typedef _Waiting = ({LogRow row, Duration until});
 /// that waited for its weapon, a capture or the end of the battle.
 ///
 /// The host's repeated checks of an order waiting for its weapon are left
-/// out, and so is the start time, which dates every row. The rows hold every
-/// event: they are not filtered for what a section saw (decision 237).
+/// out, and so is the start time, which dates every row. The rows of the
+/// whole log hold every event; those of a section's log ([BattleLog.section])
+/// only what it learned.
 /// {@endtemplate}
 final class BattleLog {
   /// {@macro battle_log}
-  new();
+  ///
+  /// The whole log, with every event: for the host's developers and the
+  /// statistics, never for players (decision 237).
+  new() : sectionId = null, _learned = null;
 
+  /// The log of [sectionId], cut to what it [learned] (decisions 234, 237):
+  /// its own orders, and only the events it learned, a shot cut down to
+  /// what it saw of it; another section's order is not in it. The entries
+  /// it reads start at the log position 0.
+  new section(String this.sectionId, SectionsLearned learned)
+    : _learned = learned;
+
+  /// The section whose log this is; null for the whole log.
+  final String? sectionId;
+
+  final SectionsLearned? _learned;
   final _roster = LogRoster();
+  var _position = 0;
   final _rows = <LogRow>[];
   final _waiting = <int, _Waiting>{};
   DateTime? _startedAt;
@@ -104,12 +138,15 @@ final class BattleLog {
 
   /// Reads [entry], the next of the log.
   void add(LogEntry entry) {
+    final position = _position++;
     for (final event in entry.events) {
       _roster.learn(event);
       if (event is BattleStartTime) _startedAt = event.startedAt;
     }
+    final (events, fired, unseenHits) = _cut(entry, position);
     final command = entry.command;
-    if (command != null) {
+    if (command != null &&
+        (sectionId == null || command.sender.sectionId == sectionId)) {
       final order = command.order;
       final row = _row(
         entry.at,
@@ -118,10 +155,12 @@ final class BattleLog {
         order: order,
         origin: command.origin,
         seq: command.seq,
-        events: entry.events,
+        events: events,
+        fired: fired,
+        unseenHits: unseenHits,
       );
       _rows.add(row);
-      for (final event in entry.events) {
+      for (final event in events) {
         if (event case OrderDelayed(:final seq, :final until)
             when seq == command.seq) {
           _waiting[seq] = (row: row, until: until);
@@ -130,7 +169,7 @@ final class BattleLog {
       return;
     }
     final carriedOut = <int>{};
-    for (final event in entry.events) {
+    for (final event in events) {
       switch (event) {
         case BattleStartTime():
           break;
@@ -144,14 +183,8 @@ final class BattleLog {
           carriedOut.add(seq);
         case _:
           final unitId = _unitOf(event);
-          final waited = _waiting.entries
-              .where(
-                (waiting) =>
-                    waiting.value.until == entry.at &&
-                    waiting.value.row.unitId == unitId,
-              )
-              .firstOrNull;
-          if (unitId != null && waited != null) {
+          final waited = unitId == null ? null : _waitedAt(entry.at, unitId);
+          if (waited != null) {
             _rows.add(_carriedOut(waited.value.row, entry.at, event));
             carriedOut.add(waited.key);
           } else {
@@ -168,7 +201,82 @@ final class BattleLog {
           }
       }
     }
+    for (final shot in fired) {
+      final waited = _waitedAt(entry.at, shot.attackerId);
+      if (waited != null) {
+        _rows.add(_carriedOut(waited.value.row, entry.at, null, fired: [shot]));
+        carriedOut.add(waited.key);
+      } else {
+        _rows.add(
+          _row(
+            entry.at,
+            sectionId: shot.sectionId,
+            unitId: shot.attackerId,
+            events: const [],
+            fired: [shot],
+          ),
+        );
+      }
+    }
     carriedOut.forEach(_waiting.remove);
+    for (final hit in unseenHits) {
+      _rows.add(
+        _row(
+          entry.at,
+          sectionId: _roster.sectionOf(hit.targetId),
+          unitId: hit.targetId,
+          events: const [],
+          unseenHits: [hit],
+        ),
+      );
+    }
+  }
+
+  /// The events of [entry], at the log [position], that this log shows:
+  /// every one for the whole log; for a section's, those it learned, a shot
+  /// it saw in part as [Fired] or [UnseenHit] (decisions 234, 237).
+  (List<BattleEvent>, List<Fired>, List<UnseenHit>) _cut(
+    LogEntry entry,
+    int position,
+  ) {
+    final learned = _learned;
+    if (learned == null) return (entry.events, const [], const []);
+    final events = <BattleEvent>[];
+    final fired = <Fired>[];
+    final unseenHits = <UnseenHit>[];
+    for (final (index, event) in entry.events.indexed) {
+      final seen = learned.of(sectionId!, position, index);
+      if (seen == null) continue;
+      if (seen.isWhole || event is! Attacked) {
+        events.add(event);
+        continue;
+      }
+      final impacts = [
+        for (final (at, impact) in event.impacts.indexed)
+          if (seen.impacts?.contains(at) ?? true) impact,
+      ];
+      if (!seen.shooter) {
+        unseenHits.addAll([
+          for (final impact in impacts)
+            UnseenHit(
+              targetId: impact.targetId,
+              damage: impact.damage,
+              result: impact.result,
+            ),
+        ]);
+      } else {
+        fired.add(
+          Fired(
+            attackerId: event.attackerId,
+            sectionId: event.sectionId,
+            weapon: event.weapon,
+            shots: 1,
+            impacts: impacts,
+          ),
+        );
+      }
+    }
+    return (events, fired, unseenHits);
   }
 
   LogRow _row(
@@ -179,6 +287,8 @@ final class BattleLog {
     Order? order,
     Origin? origin,
     int? seq,
+    List<Fired> fired = const [],
+    List<UnseenHit> unseenHits = const [],
   }) => LogRow(
     at: at,
     time: _startedAt?.add(at),
@@ -190,18 +300,36 @@ final class BattleLog {
     origin: origin,
     seq: seq,
     events: List.unmodifiable(events),
+    fired: List.unmodifiable(fired),
+    unseenHits: List.unmodifiable(unseenHits),
   );
 
+  /// The order of [unitId] that waited for its weapon until [at], if any.
+  MapEntry<int, _Waiting>? _waitedAt(Duration at, String unitId) => _waiting
+      .entries
+      .where(
+        (waiting) =>
+            waiting.value.until == at && waiting.value.row.unitId == unitId,
+      )
+      .firstOrNull;
+
   /// The row of [waited], an order that waited for its weapon, carried out or
-  /// refused at [at] with [event].
-  LogRow _carriedOut(LogRow waited, Duration at, BattleEvent event) => _row(
+  /// refused at [at] with [event], or with a shot the section saw in part
+  /// ([fired]).
+  LogRow _carriedOut(
+    LogRow waited,
+    Duration at,
+    BattleEvent? event, {
+    List<Fired> fired = const [],
+  }) => _row(
     at,
     sectionId: waited.sectionId,
     unitId: waited.unitId,
     order: waited.order,
     origin: waited.origin,
     seq: waited.seq,
-    events: [event],
+    events: [?event],
+    fired: fired,
   );
 
   /// The unit that acts in [event]; null for an event of no unit.
