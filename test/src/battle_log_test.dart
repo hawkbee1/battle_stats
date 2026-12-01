@@ -274,4 +274,151 @@ void main() {
       expect(log.rows.last.unitType, 'soldier');
     });
   });
+
+  group("decisions 234 and 237 a section's BattleLog", () {
+    // Blue's log: its soldier sol-b is hit by red's mortar art-r, which it
+    // does not see; it sees red's soldier sol-r move, not why.
+    const mortarShot = Attacked(
+      attackerId: 'art-r',
+      sectionId: 's-red',
+      weapon: 'mortar',
+      hit: true,
+      impacts: [
+        Impact(
+          targetId: 'sol-b',
+          targetType: 'soldier',
+          damage: 30,
+          friendly: false,
+          result: ImpactResult.damaged,
+        ),
+        Impact(
+          targetId: 'hidden-b',
+          targetType: 'soldier',
+          damage: 30,
+          friendly: false,
+          result: ImpactResult.killed,
+        ),
+      ],
+    );
+    final move = Move(unitId: 'sol-r', to: Position.metres(5, 5, 0));
+    const started = MoveStarted(
+      moverId: 'sol-r',
+      arrivesAt: Duration(seconds: 50),
+    );
+    const unseenMove = MoveStarted(
+      moverId: 'art-r',
+      arrivesAt: Duration(seconds: 60),
+    );
+    List<LogEntry> battle() => [
+      _startEntry(),
+      _command(10, const Fire(unitId: 'art-r', targetId: 'sol-b'), [
+        mortarShot,
+      ], seq: 1),
+      _command(20, move, const [started], seq: 2),
+      _host(30, const [unseenMove]),
+    ];
+    SectionsLearned learnedByBlue() => SectionsLearned()
+      ..record(0, 0, 's-blue', Learned.whole)
+      ..record(0, 3, 's-blue', Learned.whole)
+      ..record(1, 0, 's-blue', const Learned(shooter: false, impacts: [0]))
+      ..record(2, 0, 's-blue', Learned.whole);
+
+    test("decision 237 a section's log holds nothing of units it never "
+        'saw', () {
+      final log = BattleLog.section('s-blue', learnedByBlue())
+        ..addAll(battle());
+      final named = {
+        for (final row in log.rows) ...[
+          ?row.unitId,
+          for (final event in row.events)
+            if (event case Attacked(:final attackerId)) attackerId,
+          for (final hit in row.unseenHits) hit.targetId,
+        ],
+      };
+
+      expect(log.sectionId, 's-blue');
+      expect(named, isNot(contains('art-r')));
+      expect(named, isNot(contains('hidden-b')));
+      expect(log.rows.map((row) => row.order), everyElement(isNull));
+      expect(log.rows.expand((row) => row.events), isNot(contains(unseenMove)));
+      expect(log.rows.expand((row) => row.events), isNot(contains(_joined)));
+    });
+
+    test('decision 234 a hit by an unseen shooter keeps the hit and drops '
+        'the shooter', () {
+      final log = BattleLog.section('s-blue', learnedByBlue())
+        ..addAll(battle());
+      final hit = log.rows.singleWhere((row) => row.unseenHits.isNotEmpty);
+
+      expect(hit.unitId, 'sol-b');
+      expect(hit.sectionId, 's-blue');
+      expect(hit.unitType, 'soldier');
+      expect(hit.order, isNull);
+      expect(hit.events, isEmpty);
+      expect(hit.unseenHits, const [
+        UnseenHit(targetId: 'sol-b', damage: 30, result: ImpactResult.damaged),
+      ]);
+    });
+
+    test("a section's log shows a unit it saw moving, not the order behind "
+        'it', () {
+      final log = BattleLog.section('s-blue', learnedByBlue())
+        ..addAll(battle());
+
+      expect(log.rows.last.unitId, 'sol-r');
+      expect(log.rows.last.sectionId, 's-red');
+      expect(log.rows.last.events, const [started]);
+      expect(log.rows.last.order, isNull);
+      expect(log.rows.last.seq, isNull);
+    });
+
+    test('a section keeps its own orders, and its shot at a target it does '
+        'not see is fired, outcome unknown', () {
+      final learned = SectionsLearned()
+        ..record(1, 0, 's-red', const Learned(impacts: []))
+        ..record(2, 0, 's-red', Learned.whole);
+      final log = BattleLog.section('s-red', learned)..addAll(battle());
+      final [fire, moved] = log.rows;
+
+      expect(fire.order, const Fire(unitId: 'art-r', targetId: 'sol-b'));
+      expect(fire.events, isEmpty);
+      expect(fire.fired, const [
+        Fired(
+          attackerId: 'art-r',
+          sectionId: 's-red',
+          weapon: 'mortar',
+          shots: 1,
+        ),
+      ]);
+      expect(moved.order, move);
+      expect(moved.events, const [started]);
+    });
+
+    test("a seen unit's shot of the host's own is fired, outcome unknown, "
+        'and an order that waited for its weapon keeps its row', () {
+      final learned = SectionsLearned()
+        ..record(1, 0, 's-red', Learned.whole)
+        ..record(2, 0, 's-red', const Learned(impacts: [0]))
+        ..record(3, 0, 's-red', const Learned(impacts: [1]));
+      const fire = Fire(unitId: 'art-r', targetId: 'sol-b');
+      final log = BattleLog.section('s-red', learned)
+        ..addAll([
+          _startEntry(),
+          _command(10, fire, const [
+            OrderDelayed(seq: 4, until: Duration(seconds: 20)),
+          ], seq: 4),
+          _host(20, [mortarShot]),
+          _host(30, [mortarShot]),
+        ]);
+      final [waited, carriedOut, later] = log.rows;
+
+      expect(waited.order, fire);
+      expect(carriedOut.order, fire);
+      expect(carriedOut.events, isEmpty);
+      expect(carriedOut.fired.single.impacts.single.targetId, 'sol-b');
+      expect(later.order, isNull);
+      expect(later.unitId, 'art-r');
+      expect(later.fired.single.impacts.single.targetId, 'hidden-b');
+    });
+  });
 }
